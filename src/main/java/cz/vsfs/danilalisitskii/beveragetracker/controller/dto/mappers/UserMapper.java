@@ -24,6 +24,8 @@ public class UserMapper {
                 user.getEmail(),
                 user.getDailyWaterGoalMl() != null ? user.getDailyWaterGoalMl() : 2000,
                 user.getRole() != null ? user.getRole().name() : "ROLE_USER",
+                user.getCurrentStreakDays() != null ? user.getCurrentStreakDays() : 0,
+                user.getLongestStreakDays() != null ? user.getLongestStreakDays() : 0,
                 achievementNames
         );
     }

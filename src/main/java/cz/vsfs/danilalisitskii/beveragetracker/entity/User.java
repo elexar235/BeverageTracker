@@ -7,6 +7,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
+import java.time.LocalDate;
 import java.util.*;
 
 @Entity
@@ -50,6 +51,15 @@ public class User {
     @Enumerated(EnumType.STRING)
     @Column(name = "role")
     private Role role = Role.ROLE_USER;
+
+    @Column(name = "current_streak_days")
+    private Integer currentStreakDays = 0;
+
+    @Column(name = "longest_streak_days")
+    private Integer longestStreakDays = 0;
+
+    @Column(name = "last_goal_met_date")
+    private LocalDate lastGoalMetDate;
 
     public User(String username, String email) {
         this.username = username;

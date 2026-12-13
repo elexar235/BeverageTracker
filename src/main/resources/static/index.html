@@ -16,7 +16,7 @@
             <div class="brand-header">
                 <div>
                     <h1>💧 BeverageTracker</h1>
-                    <p>Gamified Hydration &amp; Beverage Consumption Tracking</p>
+                    <p>Gamified Hydration, Dynamic Achievement Engine &amp; Daily Streaks</p>
                 </div>
                 <div id="authStatusBox" class="auth-status-box">
                     <!-- Populated by JS -->
@@ -78,19 +78,19 @@
                 <h2>🥤 Log Beverage Intake</h2>
                 <form id="addConsumptionForm">
                     <div class="form-group">
-                        <label>User</label>
+                        <label>Active User</label>
                         <select id="userId" required>
                             <option value="">Select user...</option>
                         </select>
                     </div>
                     <div class="form-group">
-                        <label>Beverage Type (Hydration Coefficient)</label>
+                        <label>Beverage Type (Scoring Coefficient)</label>
                         <select id="beverageTypeId" required>
                             <option value="">Loading beverages...</option>
                         </select>
                     </div>
                     <div class="form-group">
-                        <label>Volume (ml) — <span id="effectivePreview" class="highlight-text">Effective hydration: 250 ml</span></label>
+                        <label>Physical Volume (ml) — <span id="effectivePreview" class="highlight-text">Scored volume: 250 ml</span></label>
                         <input type="number" id="amount" value="250" min="10" max="3000" required>
                         <div class="quick-amounts">
                             <button type="button" class="chip-btn" onclick="setAmount(200)">200 ml</button>
@@ -114,14 +114,28 @@
             </div>
         </div>
 
+        <!-- User Achievement Progress & Streaks -->
+        <div class="card full-width">
+            <div class="header-row">
+                <div>
+                    <h2>🎖️ Dynamic Achievements &amp; Live Progress</h2>
+                    <p id="achievementProgressSubtitle" class="subtitle" style="margin-bottom: 0;">Select a user above to track real-time rule progress.</p>
+                </div>
+                <button onclick="loadAchievements()" class="btn-secondary">Refresh</button>
+            </div>
+            <div id="achievementsList" class="achievements-grid">
+                <!-- Populated by JS -->
+            </div>
+        </div>
+
         <!-- Admin Panel (Protected by ROLE_ADMIN on Backend) -->
         <div id="adminPanel" class="card full-width admin-card">
             <div class="header-row">
                 <h2>🛡️ Administrator Control Panel <span class="role-badge admin">ROLE_ADMIN Required</span></h2>
             </div>
-            <p class="subtitle">Create new beverage types with custom hydration factors or configure gamification achievements.</p>
+            <p class="subtitle">Manage beverage catalog and configure dynamic gamification achievement rules without touching code.</p>
 
-            <div class="grid" style="margin-top: 1rem; margin-bottom: 0;">
+            <div class="grid" style="margin-top: 1rem;">
                 <form id="addBeverageForm" class="sub-card">
                     <h3>➕ Add Beverage Type</h3>
                     <div class="form-group">
@@ -130,7 +144,7 @@
                     </div>
                     <div class="form-row">
                         <div class="form-group">
-                            <label>Hydration Factor (0.1–1.5)</label>
+                            <label>Scoring Factor (0.1–1.5)</label>
                             <input type="number" id="bevFactor" step="0.05" min="0.1" max="1.5" value="0.90" required>
                         </div>
                         <div class="form-group">
@@ -142,27 +156,63 @@
                 </form>
 
                 <form id="addAchievementForm" class="sub-card">
-                    <h3>🏅 Create New Achievement</h3>
+                    <h3>⚙️ Create Dynamic Achievement Rule</h3>
                     <div class="form-row">
                         <div class="form-group">
                             <label>Badge Title</label>
-                            <input type="text" id="achName" placeholder="e.g. Hydro Champion" required>
+                            <input type="text" id="achName" placeholder="e.g. 7-Day Streak Legend" required>
                         </div>
                         <div class="form-group">
                             <label>Points</label>
-                            <input type="number" id="achPoints" value="75" min="5" required>
+                            <input type="number" id="achPoints" value="100" min="1" required>
                         </div>
                     </div>
                     <div class="form-group">
                         <label>Description</label>
-                        <input type="text" id="achDesc" placeholder="e.g. Log 15 beverage intakes" required>
+                        <input type="text" id="achDesc" placeholder="e.g. Hit your daily goal 7 days in a row" required>
                     </div>
-                    <div class="form-group">
-                        <label>Required Logged Drinks</label>
-                        <input type="number" id="achRequired" value="15" min="1" required>
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label>Rule Type</label>
+                            <select id="achRuleType" required>
+                                <option value="TOTAL_DRINKS">🥤 Total Drinks (count)</option>
+                                <option value="TOTAL_VOLUME_ML">🫗 Total Physical Volume (ml)</option>
+                                <option value="EFFECTIVE_HYDRATION_ML">💧 Scored Hydration Volume (ml)</option>
+                                <option value="DAILY_STREAK">🔥 Daily Goal Streak (days)</option>
+                                <option value="WATER_PERCENTAGE">🚰 Pure Water Share (%)</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label id="achTargetLabel">Target Value (drinks)</label>
+                            <input type="number" id="achTargetValue" value="10" min="1" required>
+                        </div>
                     </div>
-                    <button type="submit" class="btn-primary">Create Achievement</button>
+                    <button type="submit" class="btn-primary">Create Dynamic Rule</button>
                 </form>
+            </div>
+
+            <!-- Admin Rule Manager Table -->
+            <div class="sub-card" style="margin-top: 1rem;">
+                <div class="header-row">
+                    <h3 style="margin: 0;">📋 Configured Achievement Rules</h3>
+                    <button onclick="loadAdminRules()" class="btn-secondary btn-sm">Refresh Rules</button>
+                </div>
+                <div class="table-wrap">
+                    <table id="adminRulesTable">
+                        <thead>
+                            <tr>
+                                <th>Title</th>
+                                <th>Rule Type</th>
+                                <th>Target</th>
+                                <th>Points</th>
+                                <th>Status</th>
+                                <th>Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                        </tbody>
+                    </table>
+                </div>
             </div>
         </div>
 
@@ -185,20 +235,10 @@
             </table>
         </div>
 
-        <!-- Available Achievements -->
-        <div class="card full-width">
-            <div class="header-row">
-                <h2>🎖️ Gamification Achievements</h2>
-                <button onclick="loadAchievements()" class="btn-secondary">Refresh</button>
-            </div>
-            <div id="achievementsList" class="users-grid">
-            </div>
-        </div>
-
         <!-- Users List -->
         <div class="card full-width">
             <div class="header-row">
-                <h2>👥 Registered Users &amp; Daily Goals</h2>
+                <h2>👥 Registered Users, Daily Goals &amp; Streaks</h2>
                 <button onclick="loadUsers()" class="btn-secondary">Refresh</button>
             </div>
             <div id="usersList" class="users-grid">

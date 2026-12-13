@@ -1,16 +1,28 @@
 const API_URL = '';
 
 let beverageCatalog = [];
+let cachedUsers = [];
+
+const RULE_META = {
+    TOTAL_DRINKS: { icon: '🥤', label: 'Total Drinks', unit: 'drinks', defaultTarget: 10 },
+    TOTAL_VOLUME_ML: { icon: '🫗', label: 'Physical Volume', unit: 'ml', defaultTarget: 3000 },
+    EFFECTIVE_HYDRATION_ML: { icon: '💧', label: 'Scored Hydration', unit: 'ml', defaultTarget: 5000 },
+    DAILY_STREAK: { icon: '🔥', label: 'Daily Streak', unit: 'days', defaultTarget: 3 },
+    WATER_PERCENTAGE: { icon: '🚰', label: 'Pure Water Share', unit: '%', defaultTarget: 80 }
+};
 
 document.addEventListener('DOMContentLoaded', () => {
     renderAuthStatus();
     loadBeverageTypes();
     loadUsers();
     loadLeaderboard();
-    loadAchievements();
+    loadAdminRules();
 
     document.getElementById('amount').addEventListener('input', updateEffectivePreview);
     document.getElementById('beverageTypeId').addEventListener('change', updateEffectivePreview);
+    document.getElementById('userId').addEventListener('change', () => loadAchievements());
+    document.getElementById('achRuleType').addEventListener('change', updateRuleTargetHint);
+    updateRuleTargetHint();
 });
 
 function getAuthSession() {
@@ -27,11 +39,13 @@ function setAuthSession(authData) {
     localStorage.setItem('bt_auth', JSON.stringify(authData));
     renderAuthStatus();
     loadUsers();
+    loadAdminRules();
 }
 
 function logout() {
     localStorage.removeItem('bt_auth');
     renderAuthStatus();
+    loadAdminRules();
 }
 
 function getAuthHeaders() {
@@ -49,11 +63,14 @@ function renderAuthStatus() {
 
     if (session && session.token) {
         const isAdmin = session.role === 'ROLE_ADMIN';
+        const matchedUser = cachedUsers.find(u => u.id === session.userId);
+        const streakDays = matchedUser ? (matchedUser.currentStreakDays || 0) : 0;
         box.innerHTML = `
             <div class="logged-in-pill">
                 <span>👤 <strong>${session.username}</strong></span>
                 <span class="role-badge ${isAdmin ? 'admin' : 'user'}">${session.role}</span>
-                <span class="goal-tag">🎯 ${session.dailyWaterGoalMl || 2000} ml/day</span>
+                <span class="goal-tag">🎯 ${session.dailyWaterGoalMl || 2000} ml</span>
+                <span class="streak-pill">🔥 ${streakDays}d</span>
                 <button onclick="logout()" class="btn-secondary btn-sm">Sign Out</button>
             </div>
         `;
@@ -64,6 +81,21 @@ function renderAuthStatus() {
             </div>
         `;
     }
+}
+
+function updateRuleTargetHint() {
+    const ruleType = document.getElementById('achRuleType').value;
+    const meta = RULE_META[ruleType] || RULE_META.TOTAL_DRINKS;
+    const label = document.getElementById('achTargetLabel');
+    const input = document.getElementById('achTargetValue');
+    label.textContent = `Target Value (${meta.unit})`;
+    input.max = ruleType === 'WATER_PERCENTAGE' ? '100' : '';
+    input.placeholder = `e.g. ${meta.defaultTarget}`;
+}
+
+function formatRuleCondition(ruleType, targetValue) {
+    const meta = RULE_META[ruleType] || RULE_META.TOTAL_DRINKS;
+    return `${meta.icon} ${meta.label}: ${targetValue} ${meta.unit}`;
 }
 
 // --- AUTHENTICATION ---
@@ -140,7 +172,7 @@ async function loadBeverageTypes() {
 
         select.innerHTML = beverageCatalog.map(b => `
             <option value="${b.id}" data-factor="${b.hydrationFactor}">
-                ${b.icon || '🥤'} ${b.name} (${b.hydrationFactor}x hydration)
+                ${b.icon || '🥤'} ${b.name} (${b.hydrationFactor}x)
             </option>
         `).join('');
 
@@ -149,7 +181,7 @@ async function loadBeverageTypes() {
                 <span class="bev-icon">${b.icon || '🥤'}</span>
                 <div class="bev-info">
                     <strong>${b.name}</strong>
-                    <small>Hydration factor: ${(b.hydrationFactor * 100).toFixed(0)}%</small>
+                    <small>Scoring coefficient: ${Number(b.hydrationFactor).toFixed(2)}</small>
                 </div>
             </div>
         `).join('');
@@ -172,14 +204,15 @@ function updateEffectivePreview() {
     const selectedOpt = select.options[select.selectedIndex];
     const factor = selectedOpt ? parseFloat(selectedOpt.getAttribute('data-factor') || '1.0') : 1.0;
     const effective = Math.round(amount * factor);
-    document.getElementById('effectivePreview').textContent = `Effective hydration: ${effective} ml`;
+    document.getElementById('effectivePreview').textContent = `Scored volume: ${effective} ml`;
 }
 
 // --- LOG CONSUMPTION ---
 document.getElementById('addConsumptionForm').addEventListener('submit', async (e) => {
     e.preventDefault();
+    const selectedUserId = parseInt(document.getElementById('userId').value, 10);
     const data = {
-        userId: parseInt(document.getElementById('userId').value, 10),
+        userId: selectedUserId,
         beverageTypeId: parseInt(document.getElementById('beverageTypeId').value, 10),
         amountMl: parseInt(document.getElementById('amount').value, 10)
     };
@@ -192,9 +225,10 @@ document.getElementById('addConsumptionForm').addEventListener('submit', async (
         });
         if (response.ok) {
             const logged = await response.json();
-            alert(`Logged ${logged.amountMl} ml of ${logged.beverageName} (Effective hydration: ${logged.effectiveHydrationMl} ml) 💧`);
+            alert(`Logged ${logged.amountMl} ml of ${logged.beverageName} (Scored volume: ${logged.effectiveHydrationMl} ml) 💧`);
+            await loadUsers(selectedUserId);
             loadLeaderboard();
-            loadUsers();
+            loadAchievements(selectedUserId);
         } else {
             const errorMsg = await response.text();
             alert(errorMsg || 'Error logging beverage');
@@ -233,67 +267,206 @@ document.getElementById('addBeverageForm').addEventListener('submit', async (e) 
     }
 });
 
-// --- ADMIN: CREATE ACHIEVEMENT ---
+// --- ADMIN: CREATE DYNAMIC ACHIEVEMENT RULE ---
 document.getElementById('addAchievementForm').addEventListener('submit', async (e) => {
     e.preventDefault();
+    const ruleType = document.getElementById('achRuleType').value;
+    const targetValue = parseInt(document.getElementById('achTargetValue').value, 10);
+
     const payload = {
         name: document.getElementById('achName').value.trim(),
         description: document.getElementById('achDesc').value.trim(),
         points: parseInt(document.getElementById('achPoints').value, 10),
-        requiredConsumptions: parseInt(document.getElementById('achRequired').value, 10)
+        ruleType: ruleType,
+        targetValue: targetValue,
+        active: true
     };
 
     try {
-        const res = await fetch(`${API_URL}/achievements`, {
+        const res = await fetch(`${API_URL}/api/admin/achievements`, {
             method: 'POST',
             headers: getAuthHeaders(),
             body: JSON.stringify(payload)
         });
         if (res.ok) {
             document.getElementById('addAchievementForm').reset();
+            updateRuleTargetHint();
+            loadAdminRules();
             loadAchievements();
         } else if (res.status === 401 || res.status === 403) {
             alert('Access Denied (403): Please sign in as Admin (ROLE_ADMIN) first!');
         } else {
             const msg = await res.text();
-            alert(msg || 'Failed to create achievement');
+            alert(msg || 'Failed to create achievement rule');
         }
     } catch (err) {
         console.error(err);
     }
 });
 
-// --- ACHIEVEMENTS LIST ---
-async function loadAchievements() {
-    const list = document.getElementById('achievementsList');
-    list.innerHTML = '<p>Loading...</p>';
+// --- ADMIN: LIST, TOGGLE & DELETE RULES ---
+async function loadAdminRules() {
+    const tbody = document.querySelector('#adminRulesTable tbody');
+    if (!tbody) return;
 
     try {
         const res = await fetch(`${API_URL}/achievements`);
-        const achievements = await res.json();
+        const rules = await res.json();
 
-        if (achievements.length === 0) {
-            list.innerHTML = '<p>No achievements defined yet.</p>';
+        if (!rules.length) {
+            tbody.innerHTML = '<tr><td colspan="6">No rules configured yet.</td></tr>';
             return;
         }
 
+        tbody.innerHTML = rules.map(r => {
+            const meta = RULE_META[r.ruleType] || RULE_META.TOTAL_DRINKS;
+            const active = r.active !== false;
+            return `
+                <tr class="${active ? '' : 'row-muted'}">
+                    <td>
+                        <strong>${r.name}</strong><br>
+                        <small style="color: var(--text-secondary);">${r.description || ''}</small>
+                    </td>
+                    <td><span class="rule-tag">${meta.icon} ${r.ruleType}</span></td>
+                    <td><strong>${r.targetValue} ${meta.unit}</strong></td>
+                    <td>⭐ ${r.points || 0}</td>
+                    <td>
+                        <span class="status-pill ${active ? 'active' : 'inactive'}">
+                            ${active ? 'ACTIVE' : 'PAUSED'}
+                        </span>
+                    </td>
+                    <td>
+                        <div class="action-btns">
+                            <button onclick="toggleRule(${r.id})" class="btn-secondary btn-sm">${active ? 'Pause' : 'Enable'}</button>
+                            <button onclick="deleteRule(${r.id})" class="btn-danger btn-sm" style="margin-top:0;">Delete</button>
+                        </div>
+                    </td>
+                </tr>
+            `;
+        }).join('');
+    } catch (err) {
+        console.error(err);
+        tbody.innerHTML = '<tr><td colspan="6">Failed to load rules</td></tr>';
+    }
+}
+
+async function toggleRule(id) {
+    try {
+        const res = await fetch(`${API_URL}/api/admin/achievements/${id}/toggle`, {
+            method: 'PATCH',
+            headers: getAuthHeaders()
+        });
+        if (res.ok) {
+            loadAdminRules();
+            loadAchievements();
+        } else if (res.status === 401 || res.status === 403) {
+            alert('Access Denied (403): Sign in as Admin (ROLE_ADMIN) to toggle rules.');
+        } else {
+            alert(await res.text() || 'Failed to toggle rule');
+        }
+    } catch (err) {
+        console.error(err);
+    }
+}
+
+async function deleteRule(id) {
+    if (!confirm('Delete this achievement rule?')) return;
+    try {
+        const res = await fetch(`${API_URL}/api/admin/achievements/${id}`, {
+            method: 'DELETE',
+            headers: getAuthHeaders()
+        });
+        if (res.ok) {
+            loadAdminRules();
+            loadAchievements();
+            loadUsers();
+        } else if (res.status === 401 || res.status === 403) {
+            alert('Access Denied (403): Sign in as Admin (ROLE_ADMIN) to delete rules.');
+        } else {
+            alert(await res.text() || 'Failed to delete rule');
+        }
+    } catch (err) {
+        console.error(err);
+    }
+}
+
+// --- ACHIEVEMENTS PROGRESS TRACKER ---
+async function loadAchievements(forcedUserId) {
+    const list = document.getElementById('achievementsList');
+    const subtitle = document.getElementById('achievementProgressSubtitle');
+    const userSelect = document.getElementById('userId');
+    const selectedUserId = forcedUserId || (userSelect && userSelect.value ? parseInt(userSelect.value, 10) : null);
+
+    list.innerHTML = '<p>Loading...</p>';
+
+    try {
+        if (selectedUserId) {
+            const res = await fetch(`${API_URL}/achievements/progress/${selectedUserId}`);
+            if (res.ok) {
+                const items = await res.json();
+                const user = cachedUsers.find(u => u.id === selectedUserId);
+                if (user) {
+                    subtitle.innerHTML = `Tracking live progress for <strong>${user.username}</strong> — Current Streak: <span class="streak-inline">🔥 ${user.currentStreakDays || 0} days</span> (Best: ${user.longestStreakDays || 0} days)`;
+                }
+
+                if (!items.length) {
+                    list.innerHTML = '<p>No active achievement rules defined yet.</p>';
+                    return;
+                }
+
+                list.innerHTML = items.map(a => {
+                    const meta = RULE_META[a.ruleType] || RULE_META.TOTAL_DRINKS;
+                    return `
+                        <div class="achievement-card ${a.unlocked ? 'unlocked' : 'locked'}">
+                            <div class="ach-card-top">
+                                <span class="rule-tag">${formatRuleCondition(a.ruleType, a.targetValue)}</span>
+                                <span class="unlock-pill ${a.unlocked ? 'done' : 'pending'}">
+                                    ${a.unlocked ? '✅ Unlocked' : '🔒 Locked'}
+                                </span>
+                            </div>
+                            <h3>${a.unlocked ? '🏅' : '🎯'} ${a.name}</h3>
+                            <p>${a.description || 'No description'}</p>
+                            <div class="progress-track">
+                                <div class="progress-fill ${a.unlocked ? 'done' : ''}" style="width: ${a.progressPercent}%;"></div>
+                            </div>
+                            <div class="ach-card-bottom">
+                                <span>${a.currentValue} / ${a.targetValue} ${meta.unit} (${a.progressPercent}%)</span>
+                                <span class="points-tag">⭐ ${a.points || 0} pts</span>
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+                return;
+            }
+        }
+
+        // Fallback if no user exists yet
+        const res = await fetch(`${API_URL}/achievements`);
+        const achievements = await res.json();
+        if (!achievements.length) {
+            list.innerHTML = '<p>No achievements defined yet.</p>';
+            return;
+        }
         list.innerHTML = achievements.map(a => `
-            <div class="user-item" style="border: 1px solid #38bdf8;">
-                <h3 style="color: #38bdf8;">🏅 ${a.name}</h3>
+            <div class="achievement-card locked">
+                <div class="ach-card-top">
+                    <span class="rule-tag">${formatRuleCondition(a.ruleType, a.targetValue)}</span>
+                </div>
+                <h3>🏅 ${a.name}</h3>
                 <p>${a.description || 'No description'}</p>
-                <div style="margin-top: 0.5rem;">
-                    <span class="id-badge">⭐ ${a.points || 0} pts</span>
-                    <span class="id-badge">🥤 ${a.requiredConsumptions || 1} drinks</span>
+                <div class="ach-card-bottom">
+                    <span class="points-tag">⭐ ${a.points || 0} pts</span>
                 </div>
             </div>
         `).join('');
     } catch (err) {
+        console.error(err);
         list.innerHTML = '<p class="error">Failed to load achievements</p>';
     }
 }
 
 // --- USERS LIST ---
-async function loadUsers() {
+async function loadUsers(preferredUserId) {
     const list = document.getElementById('usersList');
     const userSelect = document.getElementById('userId');
     list.innerHTML = '<p>Loading...</p>';
@@ -301,13 +474,18 @@ async function loadUsers() {
     try {
         const res = await fetch(`${API_URL}/users`);
         const users = await res.json();
+        cachedUsers = users;
         const session = getAuthSession();
+        const targetId = preferredUserId || (session ? session.userId : (users[0] ? users[0].id : null));
 
         userSelect.innerHTML = users.map(u => `
-            <option value="${u.id}" ${session && session.userId === u.id ? 'selected' : ''}>
-                #${u.id} — ${u.username} (Goal: ${u.dailyWaterGoalMl || 2000} ml)
+            <option value="${u.id}" ${targetId === u.id ? 'selected' : ''}>
+                #${u.id} — ${u.username} (Goal: ${u.dailyWaterGoalMl || 2000} ml | 🔥 ${u.currentStreakDays || 0}d)
             </option>
         `).join('');
+
+        renderAuthStatus();
+        loadAchievements(targetId);
 
         list.innerHTML = users.map(user => `
             <div class="user-item">
@@ -318,6 +496,10 @@ async function loadUsers() {
                 <h3>${user.username}</h3>
                 <p>${user.email}</p>
                 <p style="margin-top:0.35rem; color:#38bdf8; font-weight:600;">🎯 Goal: ${user.dailyWaterGoalMl || 2000} ml/day</p>
+                <div class="streak-box">
+                    🔥 Streak: <strong>${user.currentStreakDays || 0}d</strong>
+                    <span style="color: var(--text-secondary);">| Best: ${user.longestStreakDays || 0}d</span>
+                </div>
 
                 <div class="achievements" style="margin-top:0.5rem;">
                     ${(user.achievements || []).map(ach => `<span class="achievement-badge">🏅 ${ach}</span>`).join('')}

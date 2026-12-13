@@ -3,7 +3,6 @@ package cz.vsfs.danilalisitskii.beveragetracker.service;
 import cz.vsfs.danilalisitskii.beveragetracker.entity.BeverageType;
 import cz.vsfs.danilalisitskii.beveragetracker.entity.Consumption;
 import cz.vsfs.danilalisitskii.beveragetracker.entity.User;
-import cz.vsfs.danilalisitskii.beveragetracker.repository.AchievementRepository;
 import cz.vsfs.danilalisitskii.beveragetracker.repository.ConsumptionRepository;
 import cz.vsfs.danilalisitskii.beveragetracker.repository.UserRepository;
 import org.junit.jupiter.api.Test;
@@ -12,6 +11,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -28,16 +28,19 @@ class ConsumptionServiceTest {
     private UserRepository userRepository;
 
     @Mock
-    private AchievementRepository achievementRepository;
+    private BeverageTypeService beverageTypeService;
 
     @Mock
-    private BeverageTypeService beverageTypeService;
+    private StreakService streakService;
+
+    @Mock
+    private AchievementEvaluatorService achievementEvaluatorService;
 
     @InjectMocks
     private ConsumptionService consumptionService;
 
     @Test
-    void addConsumption_WithCoffee_ShouldCalculateEffectiveHydration() {
+    void addConsumption_WithCoffee_ShouldCalculateEffectiveHydrationAndEvaluateGamification() {
         User user = new User("danila", "danila@vsfs.cz", 2000);
         user.setId(1L);
 
@@ -47,7 +50,8 @@ class ConsumptionServiceTest {
         when(userRepository.findById(1L)).thenReturn(Optional.of(user));
         when(beverageTypeService.findById(4L)).thenReturn(coffee);
         when(consumptionRepository.save(any(Consumption.class))).thenAnswer(inv -> inv.getArgument(0));
-        when(consumptionRepository.countByUserId(1L)).thenReturn(1L);
+        when(streakService.recalculateStreak(user)).thenReturn(user);
+        when(achievementEvaluatorService.evaluateForUser(user)).thenReturn(List.of());
 
         Consumption result = consumptionService.addConsumption(1L, 250, 4L);
 
@@ -55,6 +59,8 @@ class ConsumptionServiceTest {
         assertEquals(250, result.getAmountMl());
         assertEquals(200, result.getEffectiveHydrationMl()); // 250 * 0.80 = 200 ml
         assertEquals("Coffee", result.getBeverageType().getName());
+        verify(streakService).recalculateStreak(user);
+        verify(achievementEvaluatorService).evaluateForUser(user);
     }
 
     @Test
@@ -68,7 +74,8 @@ class ConsumptionServiceTest {
         when(userRepository.findById(1L)).thenReturn(Optional.of(user));
         when(beverageTypeService.getOrDefaultWater()).thenReturn(water);
         when(consumptionRepository.save(any(Consumption.class))).thenAnswer(inv -> inv.getArgument(0));
-        when(consumptionRepository.countByUserId(1L)).thenReturn(2L);
+        when(streakService.recalculateStreak(user)).thenReturn(user);
+        when(achievementEvaluatorService.evaluateForUser(user)).thenReturn(List.of());
 
         Consumption result = consumptionService.addConsumption(1L, 500, null);
 
@@ -76,5 +83,7 @@ class ConsumptionServiceTest {
         assertEquals(500, result.getAmountMl());
         assertEquals(500, result.getEffectiveHydrationMl());
         assertEquals("Water", result.getBeverageType().getName());
+        verify(streakService).recalculateStreak(user);
+        verify(achievementEvaluatorService).evaluateForUser(user);
     }
 }

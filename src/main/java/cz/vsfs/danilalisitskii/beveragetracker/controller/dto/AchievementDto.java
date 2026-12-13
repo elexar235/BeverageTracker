@@ -1,5 +1,6 @@
 package cz.vsfs.danilalisitskii.beveragetracker.controller.dto;
 
+import cz.vsfs.danilalisitskii.beveragetracker.entity.AchievementRuleType;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -15,4 +16,7 @@ public class AchievementDto {
     private String description;
     private Integer points;
     private Integer requiredConsumptions;
+    private AchievementRuleType ruleType;
+    private Integer targetValue;
+    private Boolean active;
 }
